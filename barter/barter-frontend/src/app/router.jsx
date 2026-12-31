@@ -8,6 +8,9 @@ import { LoadingState } from '@/components/common/StateViews'
 
 import { HomePage } from '@/features/catalog/pages/HomePage'
 import { ListingsPage } from '@/features/catalog/pages/ListingsPage'
+import { BuySellPage } from '@/features/catalog/pages/BuySellPage'
+import { ExchangePage } from '@/features/catalog/pages/ExchangePage'
+import { AuctionsPage } from '@/features/catalog/pages/AuctionsPage'
 import { ListingDetailPage } from '@/features/catalog/pages/ListingDetailPage'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
 import { MyListingsPage } from '@/features/listings/pages/MyListingsPage'
@@ -23,6 +26,17 @@ import { ChatPage } from '@/features/chat/pages/ChatPage'
 import { MyBidsPage } from '@/features/bidding/pages/MyBidsPage'
 import { SellerBidsPage } from '@/features/bidding/pages/SellerBidsPage'
 import { PlanPage } from '@/features/membership/pages/PlanPage'
+import {
+  AboutUsPage,
+  AuctionSwapRulesPage,
+  ContactUsPage,
+  FaqsPage,
+  HelpCenterPage,
+  HowItWorksPage,
+  PrivacyPolicyPage,
+  SafetyTipsPage,
+  TermsConditionsPage,
+} from '@/features/info/pages/StaticPages'
 
 // Lazy-load admin pages so visitors don't download them
 const AdminLoginPage = lazy(() => import('@/features/admin/pages/AdminLoginPage'))
@@ -45,7 +59,27 @@ export function AppRouter() {
       <Route element={<SiteLayout />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/listings" element={<ListingsPage />} />
+        <Route path="/buy-sell" element={<BuySellPage />} />
+        <Route path="/exchange" element={<ExchangePage />} />
+        <Route path="/auctions" element={<AuctionsPage />} />
         <Route path="/listings/:id" element={<ListingDetailPage />} />
+
+        {/* Static Stitch informational & policy pages */}
+        <Route path="/about-us" element={<AboutUsPage />} />
+        <Route path="/how-it-works" element={<HowItWorksPage />} />
+        <Route path="/auction-swap-rules" element={<AuctionSwapRulesPage />} />
+        <Route path="/contact-us" element={<ContactUsPage />} />
+        <Route path="/safety-tips" element={<SafetyTipsPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms-conditions" element={<TermsConditionsPage />} />
+        <Route path="/faqs" element={<FaqsPage />} />
+        <Route path="/help-center" element={<HelpCenterPage />} />
+
+        {/* Stitch convenience redirects to existing functional account routes */}
+        <Route path="/my-account" element={<Navigate to="/account/profile" replace />} />
+        <Route path="/my-listings" element={<Navigate to="/account/listings" replace />} />
+        <Route path="/my-bids-exchanges" element={<Navigate to="/account/bids" replace />} />
+        <Route path="/saved-items" element={<Navigate to="/account/wishlist" replace />} />
 
         <Route element={<GuestOnly />}>
           <Route path="/login" element={<LoginPage />} />

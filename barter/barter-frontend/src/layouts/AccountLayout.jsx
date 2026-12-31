@@ -31,8 +31,8 @@ const accountLinks = [
 
 export function AccountLayout() {
   return (
-    <div className="grid gap-6 md:grid-cols-[220px_1fr]">
-      <aside className="flex gap-2 overflow-x-auto pb-2 md:flex-col md:overflow-visible md:pb-0">
+    <div className="grid gap-gutter-lg md:grid-cols-[240px_1fr]">
+      <aside className="flex gap-gutter-sm overflow-x-auto pb-gutter-sm md:flex-col md:overflow-visible md:pb-0 md:rounded-md md:border md:border-outline-subtle md:bg-surface-subtle md:p-gutter-sm md:self-start">
         {accountLinks.map((item) => {
           const Icon = item.icon
           return (
@@ -41,14 +41,14 @@ export function AccountLayout() {
               to={item.to}
               className={({ isActive }) =>
                 cn(
-                  'flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                  'flex shrink-0 items-center gap-gutter-sm rounded px-gutter-md py-gutter-sm font-label text-label-lg transition-colors duration-150',
                   isActive
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    ? 'bg-brand-primary-dark text-on-brand'
+                    : 'text-on-surface-muted hover:bg-surface hover:text-on-surface',
                 )
               }
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4 shrink-0" />
               {item.label}
             </NavLink>
           )
