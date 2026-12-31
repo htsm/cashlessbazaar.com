@@ -86,9 +86,12 @@ router.get('/conversations/:id/messages', async (req, res, next) => {
 
     const exchanges = await executeQuery(
       `SELECT e.*, eo.id AS latest_offer_id, eo.offered_listing_id, eo.cash_difference,
-              eo.cash_paid_by, eo.status AS offer_status, eo.version
+              eo.cash_paid_by, eo.status AS offer_status, eo.version,
+              ol.title AS offered_listing_title, ol.price AS offered_listing_price,
+              (SELECT li.image_url FROM listing_images li WHERE li.listing_id = ol.id ORDER BY li.is_primary DESC, li.id ASC LIMIT 1) AS offered_listing_image
        FROM exchanges e
        LEFT JOIN exchange_offers eo ON eo.exchange_id = e.id
+       LEFT JOIN listings ol ON ol.id = eo.offered_listing_id
        WHERE e.conversation_id = ?
        ORDER BY eo.version DESC LIMIT 5`,
       [convId],
@@ -224,6 +227,32 @@ router.patch('/offers/:offerId', async (req, res, next) => {
     }
 
     res.status(200).json({ success: true, message: `Offer ${action}.` });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/chat/exchanges/:exchangeId/complete -> confirm exchange completed
+router.post('/exchanges/:exchangeId/complete', async (req, res, next) => {
+  try {
+    const exchangeId = Number(req.params.exchangeId);
+    const rows = await executeQuery(
+      'SELECT * FROM exchanges WHERE id = ? AND (requester_id = ? OR owner_id = ?) LIMIT 1',
+      [exchangeId, req.user.id, req.user.id],
+    );
+    if (!rows.length) {
+      return res.status(404).json({ success: false, message: 'Exchange not found.' });
+    }
+    const exchange = rows[0];
+    await executeQuery('UPDATE exchanges SET status = ? WHERE id = ?', ['completed', exchangeId]);
+    await executeQuery(
+      `INSERT INTO messages (conversation_id, sender_id, type, body) VALUES (?, ?, 'text', ?)`,
+      [exchange.conversation_id, req.user.id, 'Marked this exchange as completed.'],
+    );
+    await executeQuery('UPDATE conversations SET last_message_at = NOW() WHERE id = ?', [
+      exchange.conversation_id,
+    ]);
+    res.status(200).json({ success: true, message: 'Exchange marked as completed.' });
   } catch (error) {
     next(error);
   }

@@ -2,12 +2,21 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, Clock, Gavel, Heart, MapPin, MessageSquare, Package, ShoppingCart, Wrench } from 'lucide-react'
+import { ArrowLeft, Clock, Gavel, Heart, MapPin, MessageSquare, Package, Phone, Repeat, ShoppingCart, Wrench } from 'lucide-react'
 import { apiClient } from '@/api/client'
+import { listingsApi } from '@/features/listings/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { ErrorState, LoadingState } from '@/components/common/StateViews'
 import { SELLING_MODE_LABELS } from '@/lib/constants'
 import { formatDate, formatPrice, resolveImageUrl } from '@/lib/format'
@@ -15,6 +24,9 @@ import { useToggleWishlist, useWishlist } from '@/features/wishlist/hooks'
 import { useAddToCart } from '@/features/cart/hooks'
 import { useAuthStore } from '@/store/auth-store'
 import { useCatalogItem } from '../hooks'
+
+// TODO: Replace with seller's actual phone number from API once available
+const DUMMY_CONTACT_PHONE = '+91 98765 43210'
 
 function AuctionPanel({ listingId, user, onRequireLogin }) {
   const qc = useQueryClient()
@@ -120,9 +132,17 @@ function AuctionPanel({ listingId, user, onRequireLogin }) {
             Place Bid
           </Button>
           <Button
+            type="button"
             variant="outline"
             disabled={placeBid.isPending || timeLeft === 'Ended'}
-            onClick={() => submitBid(minBid)}
+            onClick={() => {
+              const current = Number(bidAmount)
+              const next =
+                Number.isFinite(current) && current >= minBid
+                  ? current + increment
+                  : minBid
+              setBidAmount(String(next))
+            }}
           >
             +{increment}
           </Button>
@@ -141,6 +161,65 @@ export function ListingDetailPage() {
   const toggleWishlist = useToggleWishlist()
   const addToCart = useAddToCart()
   const [activeIndex, setActiveIndex] = useState(0)
+  const [exchangeOpen, setExchangeOpen] = useState(false)
+  const [selectedOfferListingId, setSelectedOfferListingId] = useState('')
+  const [cashDiff, setCashDiff] = useState('0')
+
+  const myListingsQuery = useQuery({
+    queryKey: ['my-listings-for-exchange'],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await listingsApi.getMine({ limit: 50 })
+      const payload = res.data
+      if (Array.isArray(payload)) return payload
+      return payload?.items || payload?.listings || []
+    },
+  })
+
+  const offerExchange = useMutation({
+    mutationFn: async ({ targetListingId, offeredListingId, cashDifference }) => {
+      const convRes = await apiClient.post('/chat/conversations', { listing_id: targetListingId })
+      const convId = convRes.data?.data?.id
+      if (!convId) throw new Error('Could not open exchange conversation.')
+      await apiClient.post(`/chat/conversations/${convId}/offers`, {
+        offered_listing_id: Number(offeredListingId),
+        cash_difference: Number(cashDifference) || 0,
+        cash_paid_by: Number(cashDifference) > 0 ? 'requester' : 'none',
+      })
+      return convId
+    },
+    onSuccess: (convId) => {
+      setExchangeOpen(false)
+      toast.success('Exchange offer sent to seller!')
+      navigate(`/chat/${convId}`)
+    },
+    onError: (err) => toast.error(err.message || 'Could not send exchange offer.'),
+  })
+
+  const handleOpenExchange = async () => {
+    if (!user) {
+      toast.error('Please sign in to offer an exchange.')
+      navigate('/login')
+      return
+    }
+    if (item && Number(item.user_id) === Number(user.id)) {
+      toast.error('You cannot exchange with your own listing.')
+      return
+    }
+    let list = myListingsQuery.data || []
+    if (!myListingsQuery.isFetched) {
+      const refetched = await myListingsQuery.refetch()
+      list = refetched.data || []
+    }
+    const eligible = list.filter((l) => Number(l.id) !== Number(id))
+    if (eligible.length === 0) {
+      toast.error('You have no listed product to exchange. Please list a product first.')
+      return
+    }
+    setSelectedOfferListingId(String(eligible[0].id))
+    setCashDiff('0')
+    setExchangeOpen(true)
+  }
 
   const startChat = useMutation({
     mutationFn: (listingId) =>
@@ -256,6 +335,17 @@ export function ListingDetailPage() {
               </Button>
             ) : null}
 
+            {item.exchange_available || item.selling_mode === 'buy_exchange' ? (
+              <Button
+                className="gap-2 bg-brand-exchange hover:bg-brand-exchange/90 text-on-brand"
+                disabled={offerExchange.isPending}
+                onClick={handleOpenExchange}
+              >
+                <Repeat className="h-4 w-4" />
+                Offer Exchange
+              </Button>
+            ) : null}
+
             <Button
               variant="outline"
               className="gap-2"
@@ -272,6 +362,14 @@ export function ListingDetailPage() {
               <MessageSquare className="h-4 w-4" />
               {startChat.isPending ? 'Opening...' : 'Chat / Negotiate'}
             </Button>
+
+            <a
+              href={`tel:${DUMMY_CONTACT_PHONE.replace(/\s+/g, '')}`}
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-input bg-background px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent hover:text-accent-foreground"
+            >
+              <Phone className="h-4 w-4" />
+              Call ({DUMMY_CONTACT_PHONE})
+            </a>
 
             <Button
               variant={isWishlisted ? 'secondary' : 'outline'}
@@ -319,6 +417,68 @@ export function ListingDetailPage() {
           </p>
         </div>
       </div>
+
+      <Dialog open={exchangeOpen} onOpenChange={setExchangeOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Offer a Product to Exchange</DialogTitle>
+            <DialogDescription>
+              Select one of your listed products to exchange with &ldquo;{item.title}&rdquo;.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <label htmlFor="offer-listing-select" className="text-sm font-medium">
+                Your Listed Product
+              </label>
+              <select
+                id="offer-listing-select"
+                value={selectedOfferListingId}
+                onChange={(e) => setSelectedOfferListingId(e.target.value)}
+                className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+              >
+                {(myListingsQuery.data || [])
+                  .filter((l) => Number(l.id) !== Number(id))
+                  .map((l) => (
+                    <option key={l.id} value={String(l.id)}>
+                      {l.title} ({formatPrice(l.price, l.currency)})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="offer-cash-diff" className="text-sm font-medium">
+                Optional Cash Difference (₹)
+              </label>
+              <Input
+                id="offer-cash-diff"
+                type="number"
+                min="0"
+                value={cashDiff}
+                onChange={(e) => setCashDiff(e.target.value)}
+                placeholder="0"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setExchangeOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!selectedOfferListingId || offerExchange.isPending}
+              onClick={() =>
+                offerExchange.mutate({
+                  targetListingId: item.id,
+                  offeredListingId: selectedOfferListingId,
+                  cashDifference: cashDiff,
+                })
+              }
+            >
+              {offerExchange.isPending ? 'Sending...' : 'Send Exchange Offer'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

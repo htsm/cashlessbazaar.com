@@ -1,15 +1,19 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { MessageSquare, Send } from 'lucide-react'
+import { CheckCircle2, MessageSquare, Phone, Send } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
+import { formatPrice, resolveImageUrl } from '@/lib/format'
 import { useAuthStore } from '@/store/auth-store'
+
+// TODO: Replace with actual user phone number from API once available
+const DUMMY_CONTACT_PHONE = '+91 98765 43210'
 
 export function ChatPage() {
   const { id } = useParams()
@@ -45,6 +49,15 @@ export function ChatPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['messages', id] })
       toast.success('Offer updated.')
+    },
+    onError: (err) => toast.error(err.message),
+  })
+
+  const completeExchange = useMutation({
+    mutationFn: (exchangeId) => apiClient.post(`/chat/exchanges/${exchangeId}/complete`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['messages', id] })
+      toast.success('Exchange marked as completed!')
     },
     onError: (err) => toast.error(err.message),
   })
@@ -93,32 +106,100 @@ export function ChatPage() {
               <LoadingState label="Loading messages..." />
             ) : (
               <>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+                  <p className="text-sm font-semibold">Conversation</p>
+                  <a
+                    href={`tel:${DUMMY_CONTACT_PHONE.replace(/\s+/g, '')}`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    Call ({DUMMY_CONTACT_PHONE})
+                  </a>
+                </div>
+
                 {exchanges.length > 0 && exchanges[0].latest_offer_id ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3">
-                    <div className="text-xs">
-                      <span className="font-semibold">Exchange Offer</span> · Status:{' '}
-                      <Badge variant="outline">{exchanges[0].offer_status}</Badge>
-                      {Number(exchanges[0].cash_difference) > 0
-                        ? ` · Cash diff: ₹${exchanges[0].cash_difference}`
-                        : ''}
-                    </div>
-                    {exchanges[0].offer_status === 'open' ? (
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          onClick={() => respondOffer.mutate({ offerId: exchanges[0].latest_offer_id, action: 'accepted' })}
-                        >
-                          Confirm
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => respondOffer.mutate({ offerId: exchanges[0].latest_offer_id, action: 'rejected' })}
-                        >
-                          Reject
-                        </Button>
+                  <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {exchanges[0].offered_listing_image ? (
+                          <img
+                            src={resolveImageUrl(exchanges[0].offered_listing_image)}
+                            alt={exchanges[0].offered_listing_title || 'Offered product'}
+                            className="h-12 w-12 shrink-0 rounded-md object-cover border"
+                          />
+                        ) : null}
+                        <div className="min-w-0 text-xs">
+                          <p className="font-semibold text-sm truncate">
+                            Exchange Offer:{' '}
+                            <Link
+                              to={`/listings/${exchanges[0].offered_listing_id}`}
+                              className="text-primary hover:underline"
+                            >
+                              {exchanges[0].offered_listing_title ||
+                                `Listing #${exchanges[0].offered_listing_id}`}
+                            </Link>
+                          </p>
+                          <p className="text-muted-foreground">
+                            {exchanges[0].offered_listing_price
+                              ? `Value: ${formatPrice(exchanges[0].offered_listing_price)} · `
+                              : ''}
+                            Status:{' '}
+                            <Badge variant="outline" className="capitalize">
+                              {exchanges[0].status === 'completed'
+                                ? 'completed'
+                                : exchanges[0].offer_status}
+                            </Badge>
+                            {Number(exchanges[0].cash_difference) > 0
+                              ? ` · Cash diff: ₹${exchanges[0].cash_difference}`
+                              : ''}
+                          </p>
+                        </div>
                       </div>
-                    ) : null}
+
+                      {exchanges[0].status === 'completed' ? (
+                        <Badge className="gap-1 bg-brand-primary-dark text-on-brand">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Exchange Completed
+                        </Badge>
+                      ) : exchanges[0].offer_status === 'open' ? (
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              respondOffer.mutate({
+                                offerId: exchanges[0].latest_offer_id,
+                                action: 'accepted',
+                              })
+                            }
+                          >
+                            Confirm
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              respondOffer.mutate({
+                                offerId: exchanges[0].latest_offer_id,
+                                action: 'rejected',
+                              })
+                            }
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      ) : exchanges[0].status === 'confirmed' ||
+                        exchanges[0].offer_status === 'accepted' ? (
+                        <Button
+                          size="sm"
+                          className="gap-1.5 bg-brand-primary-dark hover:bg-brand-primary text-on-brand"
+                          disabled={completeExchange.isPending}
+                          onClick={() => completeExchange.mutate(exchanges[0].id)}
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          {completeExchange.isPending ? 'Completing...' : 'Exchange Complete'}
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
 
