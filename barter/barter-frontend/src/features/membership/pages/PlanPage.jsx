@@ -68,7 +68,7 @@ export function PlanPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Membership & Plans</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Subscription</h1>
         <p className="text-sm text-muted-foreground">
           Current plan: <strong>{current?.plan?.plan_name || 'Free'}</strong> · Used{' '}
           {current?.used_count ?? 0} / {current?.posting_limit ?? 1} posts ({current?.remaining ?? 0} remaining).

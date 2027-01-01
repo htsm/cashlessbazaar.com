@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { authenticateUser } from '../middleware/auth-middleware.js';
 import { authenticateAdmin } from '../middleware/admin-auth-middleware.js';
+import { requirePermission } from '../middleware/admin-permission-middleware.js';
 import { executeQuery, executeTransaction } from '../services/mysql-services.js';
 
 const router = express.Router();
@@ -211,11 +212,13 @@ router.post('/payments/razorpay/verify', authenticateUser, async (req, res, next
 });
 
 // GET /api/admin/plans (admin)
-router.get('/admin/plans', authenticateAdmin, async (_req, res, next) => {
+router.get('/admin/plans', authenticateAdmin, requirePermission('settings.manage'), async (_req, res, next) => {
   try {
     const rows = await executeQuery(
       `SELECT p.*,
-              (SELECT COUNT(*) FROM subscriptions s WHERE s.plan_id = p.id AND s.status = 'active') AS active_subscribers
+              (SELECT COUNT(*) FROM subscriptions s
+               WHERE s.plan_id = p.id AND s.status = 'active'
+                 AND (s.ends_at IS NULL OR s.ends_at > NOW())) AS active_subscribers
        FROM plans p
        ORDER BY p.price ASC`,
     );
@@ -225,8 +228,55 @@ router.get('/admin/plans', authenticateAdmin, async (_req, res, next) => {
   }
 });
 
+router.post('/admin/plans', authenticateAdmin, requirePermission('settings.manage'), async (req, res, next) => {
+  try {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const price = Number(req.body.price);
+    const postingLimit = Number(req.body.posting_limit);
+    const isActive = req.body.is_active === undefined ? true : req.body.is_active;
+
+    if (
+      !name ||
+      name.length > 40 ||
+      !Number.isFinite(price) ||
+      price < 0 ||
+      !Number.isInteger(postingLimit) ||
+      postingLimit < 1 ||
+      typeof isActive !== 'boolean'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide a plan name, non-negative price, positive listing limit, and valid active status.',
+      });
+    }
+
+    const result = await executeQuery(
+      'INSERT INTO plans (name, price, posting_limit, is_active) VALUES (?, ?, ?, ?)',
+      [name, price, postingLimit, isActive ? 1 : 0],
+    );
+
+    res.status(201).json({
+      success: true,
+      message: 'Subscription plan created.',
+      data: {
+        id: result.insertId,
+        name,
+        price,
+        posting_limit: postingLimit,
+        is_active: isActive,
+        active_subscribers: 0,
+      },
+    });
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ success: false, message: 'A plan with this name already exists.' });
+    }
+    next(error);
+  }
+});
+
 // GET /api/admin/subscribers (admin)
-router.get('/admin/subscribers', authenticateAdmin, async (_req, res, next) => {
+router.get('/admin/subscribers', authenticateAdmin, requirePermission('settings.manage'), async (_req, res, next) => {
   try {
     const rows = await executeQuery(
       `SELECT s.*, u.name AS user_name, u.mobile AS user_mobile, u.email AS user_email,

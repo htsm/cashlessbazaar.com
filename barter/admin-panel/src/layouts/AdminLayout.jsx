@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
+  ChartNoAxesCombined,
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Crown,
   FolderTree,
   Gavel,
   LogOut,
@@ -33,16 +35,24 @@ const auctionSubLinks = [
   { to: '/admin/auctions?tab=completed', tab: 'completed', label: 'Completed Auctions' },
 ]
 
+const subscriptionSubLinks = [
+  { to: '/admin/subscriptions?tab=plans', tab: 'plans', label: 'Subscription List' },
+  { to: '/admin/subscriptions?tab=subscribers', tab: 'subscribers', label: 'Subscribers' },
+]
+
 export function AdminLayout() {
   const admin = useAdminAuthStore((s) => s.admin)
   const logout = useAdminLogout()
   const location = useLocation()
   const isUsersRoute = location.pathname.startsWith('/admin/users')
   const isAuctionsRoute = location.pathname.startsWith('/admin/auctions')
+  const isSubscriptionsRoute = location.pathname.startsWith('/admin/subscriptions')
   const [usersOpen, setUsersOpen] = useState(isUsersRoute)
   const [auctionsOpen, setAuctionsOpen] = useState(isAuctionsRoute)
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(isSubscriptionsRoute)
   const currentTab = new URLSearchParams(location.search).get('tab') || 'users'
   const currentAuctionTab = new URLSearchParams(location.search).get('tab') || 'live'
+  const currentSubscriptionTab = new URLSearchParams(location.search).get('tab') || 'plans'
 
   const linkClass = ({ isActive }) =>
     cn(
@@ -77,6 +87,9 @@ export function AdminLayout() {
 
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 md:grid-cols-[240px_1fr]">
         <aside className="flex gap-2 overflow-x-auto pb-2 md:flex-col md:overflow-visible md:pb-0">
+          <NavLink to="/admin/dashboard" className={linkClass}>
+            <ChartNoAxesCombined className="h-4 w-4" /> Dashboard
+          </NavLink>
           <NavLink to="/admin/listings" className={linkClass}>
             <CheckSquare className="h-4 w-4" /> Approval Queue
           </NavLink>
@@ -124,7 +137,44 @@ export function AdminLayout() {
               </div>
             ) : null}
           </div>
-
+          <div className="md:space-y-1">
+            <button
+              type="button"
+              onClick={() => setSubscriptionsOpen((open) => !open)}
+              className={cn(
+                'flex w-full shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                isSubscriptionsRoute
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-muted-foreground hover:bg-background hover:text-foreground',
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <Crown className="h-4 w-4" /> Subscription
+              </span>
+              {subscriptionsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+            {subscriptionsOpen ? (
+              <div className="ml-4 flex flex-col gap-1 border-l pl-3">
+                {subscriptionSubLinks.map((sub) => {
+                  const active = isSubscriptionsRoute && currentSubscriptionTab === sub.tab
+                  return (
+                    <Link
+                      key={sub.tab}
+                      to={sub.to}
+                      className={cn(
+                        'flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+                        active
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:bg-background hover:text-foreground',
+                      )}
+                    >
+                      {sub.label}
+                    </Link>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
           <NavLink to="/admin/orders" className={linkClass}>
             <ShoppingBag className="h-4 w-4" /> Orders
           </NavLink>

@@ -7,6 +7,24 @@ import { addAuditLog } from '../services/audit-service.js';
 const router = express.Router();
 router.use(authenticateAdmin);
 
+router.get('/dashboard', async (_req, res, next) => {
+  try {
+    const rows = await executeQuery(
+      `SELECT
+         (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS total_users,
+         (SELECT COUNT(*) FROM listings WHERE status = 'pending' AND deleted_at IS NULL) AS pending_listings,
+         (SELECT COUNT(*) FROM listings WHERE status = 'approved' AND deleted_at IS NULL) AS approved_listings,
+         (SELECT COUNT(*) FROM orders) AS total_orders,
+         (SELECT COUNT(*) FROM subscriptions
+          WHERE status = 'active' AND (ends_at IS NULL OR ends_at > NOW())) AS active_subscribers,
+         (SELECT COUNT(*) FROM plans WHERE is_active = 1) AS active_plans`,
+    );
+    res.status(200).json({ success: true, message: 'Dashboard summary fetched.', data: rows[0] });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Users
 router.get('/users', requirePermission('users.read'), async (_req, res, next) => {
   try {

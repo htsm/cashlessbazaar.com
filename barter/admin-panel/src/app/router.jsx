@@ -10,6 +10,8 @@ import { AdminAuctionsPage } from '@/features/admin/pages/AdminAuctionsPage'
 import { AdminDisputesPage } from '@/features/admin/pages/AdminDisputesPage'
 import { AdminContactMessagesPage } from '@/features/admin/pages/AdminContactMessagesPage'
 import { AdminSettingsPage } from '@/features/admin/pages/AdminSettingsPage'
+import { AdminDashboardPage } from '@/features/admin/pages/AdminDashboardPage'
+import { AdminSubscriptionsPage } from '@/features/admin/pages/AdminSubscriptionsPage'
 
 export function AppRouter() {
   return (
@@ -20,7 +22,8 @@ export function AppRouter() {
 
       <Route element={<RequireAdmin />}>
         <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<Navigate to="/admin/listings" replace />} />
+          <Route index element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="dashboard" element={<AdminDashboardPage />} />
           <Route element={<RequireAdmin permission="listings.approve" />}>
             <Route path="listings" element={<AdminListingsPage />} />
           </Route>
@@ -42,6 +45,7 @@ export function AppRouter() {
           <Route path="contact-messages" element={<AdminContactMessagesPage />} />
           <Route element={<RequireAdmin permission="settings.manage" />}>
             <Route path="settings" element={<AdminSettingsPage />} />
+            <Route path="subscriptions" element={<AdminSubscriptionsPage />} />
           </Route>
         </Route>
       </Route>

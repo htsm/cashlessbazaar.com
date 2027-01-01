@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Pencil, PlusCircle, Send, Trash2 } from 'lucide-react'
+import { apiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -14,6 +16,10 @@ export function MyListingsPage() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [deleteTarget, setDeleteTarget] = useState(null)
   const { data: listings = [], isLoading, isError, error, refetch } = useMyListings()
+  const usageQuery = useQuery({
+    queryKey: ['my-plan'],
+    queryFn: async () => (await apiClient.get('/plans/me')).data.data,
+  })
   const deleteListing = useDeleteListing()
   const submitListing = useSubmitListing()
 
@@ -40,6 +46,50 @@ export function MyListingsPage() {
           </Button>
         </Link>
       </div>
+
+      {usageQuery.isLoading ? (
+        <div className="h-16 animate-pulse rounded-lg border bg-muted/30" aria-label="Loading subscription usage" />
+      ) : usageQuery.isError ? (
+        <ErrorState message={usageQuery.error.message} onRetry={usageQuery.refetch} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-background p-4">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="font-medium">Subscription listing usage</span>
+              <span className="text-muted-foreground">
+                {usageQuery.data?.used_count ?? 0} / {usageQuery.data?.posting_limit ?? 1} listings
+                {' · '}
+                {usageQuery.data?.remaining ?? 0} remaining
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Subscription listing usage"
+              aria-valuemin={0}
+              aria-valuemax={usageQuery.data?.posting_limit ?? 1}
+              aria-valuenow={Math.min(
+                usageQuery.data?.used_count ?? 0,
+                usageQuery.data?.posting_limit ?? 1,
+              )}
+              title={`${usageQuery.data?.used_count ?? 0} of ${usageQuery.data?.posting_limit ?? 1} listings used`}
+              className="h-2.5 overflow-hidden rounded-full bg-muted"
+            >
+              <div
+                className="h-full rounded-full bg-primary transition-[width]"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    ((usageQuery.data?.used_count ?? 0) / (usageQuery.data?.posting_limit || 1)) * 100,
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+          <Link to="/account/plan">
+            <Button size="sm" variant="outline">Upgrade</Button>
+          </Link>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {LISTING_STATUSES.map((s) => (

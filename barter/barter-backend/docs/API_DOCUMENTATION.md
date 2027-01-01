@@ -53,6 +53,15 @@ The legacy `/api/vendors/profile` routes remain available.
 Admin credentials are validated against the `admins` table; this endpoint does
 not use the user OTP flow.
 
+### Admin Dashboard and Subscriptions
+
+- `GET /api/admin/dashboard`
+- `GET /api/admin/plans`
+- `POST /api/admin/plans`
+- `GET /api/admin/subscribers`
+
+Plan creation accepts `name`, `price`, `posting_limit`, and `is_active`.
+
 ### Admin Categories
 
 - `POST /api/admin/categories`
