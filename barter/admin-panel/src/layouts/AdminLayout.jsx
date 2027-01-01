@@ -7,6 +7,7 @@ import {
   FolderTree,
   Gavel,
   LogOut,
+  Mail,
   Package,
   Scale,
   Settings,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { SITE_URL } from '@/lib/constants'
 import { useAdminAuthStore } from '@/store/admin-auth-store'
 import { useAdminLogout } from '@/features/admin/hooks'
 
@@ -62,9 +64,9 @@ export function AdminLayout() {
             <span className="hidden text-xs text-muted-foreground sm:inline">
               {admin?.name || admin?.email}
             </span>
-            <Link to="/">
+            <a href={SITE_URL}>
               <Button variant="ghost" size="sm">View Site</Button>
-            </Link>
+            </a>
             <Button variant="outline" size="sm" className="gap-1.5" onClick={() => logout.mutate()}>
               <LogOut className="h-4 w-4" />
               Sign out
@@ -166,6 +168,9 @@ export function AdminLayout() {
           </div>
           <NavLink to="/admin/disputes" className={linkClass}>
             <Scale className="h-4 w-4" /> Disputes
+          </NavLink>
+          <NavLink to="/admin/contact-messages" className={linkClass}>
+            <Mail className="h-4 w-4" /> Contact Queries
           </NavLink>
           <NavLink to="/admin/settings" className={linkClass}>
             <Settings className="h-4 w-4" /> Settings

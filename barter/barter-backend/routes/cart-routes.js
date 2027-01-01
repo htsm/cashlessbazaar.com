@@ -34,7 +34,11 @@ router.get('/', async (req, res, next) => {
       [req.user.id, cartId],
     );
 
-    const total = items.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1), 0);
+    const total = items.reduce((sum, item) => (
+      item.status === 'approved'
+        ? sum + Number(item.price || 0) * Number(item.quantity || 1)
+        : sum
+    ), 0);
 
     res.status(200).json({
       success: true,
@@ -196,7 +200,9 @@ router.post('/checkout', async (req, res, next) => {
         createdOrders.push({ id: orderRes.insertId, total: itemTotal, expires_in_minutes: holdMinutes });
       }
 
-      await conn.execute('DELETE FROM cart_items WHERE cart_id = ?', [cartId]);
+      if (req.body.payment_method !== 'razorpay') {
+        await conn.execute('DELETE FROM cart_items WHERE cart_id = ?', [cartId]);
+      }
 
       return { payment_id: paymentId, total: grandTotal, hold_minutes: holdMinutes, orders: createdOrders };
     });

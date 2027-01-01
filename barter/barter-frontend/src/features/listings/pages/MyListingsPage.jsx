@@ -4,6 +4,7 @@ import { AlertTriangle, Pencil, PlusCircle, Send, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
 import { LISTING_STATUSES, STATUS_STYLES } from '@/lib/constants'
 import { formatDate, formatPrice, resolveImageUrl } from '@/lib/format'
@@ -11,6 +12,7 @@ import { useDeleteListing, useMyListings, useSubmitListing } from '../hooks'
 
 export function MyListingsPage() {
   const [statusFilter, setStatusFilter] = useState('all')
+  const [deleteTarget, setDeleteTarget] = useState(null)
   const { data: listings = [], isLoading, isError, error, refetch } = useMyListings()
   const deleteListing = useDeleteListing()
   const submitListing = useSubmitListing()
@@ -129,7 +131,7 @@ export function MyListingsPage() {
                         variant="ghost"
                         size="sm"
                         className="gap-1 text-destructive hover:text-destructive"
-                        onClick={() => deleteListing.mutate(item.id)}
+                        onClick={() => setDeleteTarget(item)}
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Delete
                       </Button>
@@ -141,6 +143,20 @@ export function MyListingsPage() {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete Listing"
+        description={`Are you sure you want to delete "${deleteTarget?.title || ''}"? This action cannot be undone.`}
+        loading={deleteListing.isPending}
+        onConfirm={() => {
+          if (!deleteTarget) return
+          deleteListing.mutate(deleteTarget.id, {
+            onSuccess: () => setDeleteTarget(null),
+          })
+        }}
+      />
     </div>
   )
 }

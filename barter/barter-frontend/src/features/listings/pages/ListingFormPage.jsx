@@ -194,6 +194,10 @@ export function ListingFormPage() {
         listing_id: Number(listingId),
         base_amount: Number(values.base_amount || values.price || 1),
         increment_amount: Number(values.increment_amount || 100),
+        reserve_price: values.reserve_price ? Number(values.reserve_price) : null,
+        buy_now_price: values.buy_now_price ? Number(values.buy_now_price) : null,
+        auto_extend_enabled: Boolean(values.auto_extend_enabled),
+        auto_extend_minutes: Number(values.auto_extend_minutes || 2),
         starts_at: values.starts_at,
         ends_at: values.ends_at,
       })
@@ -279,7 +283,7 @@ export function ListingFormPage() {
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Category</label>
               <select
-                {...form.register('category_id', { required: true })}
+                {...form.register('category_id', { required: 'Please select a category.' })}
                 className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs"
               >
                 <option value="">Select category</option>
@@ -289,23 +293,52 @@ export function ListingFormPage() {
                   </option>
                 ))}
               </select>
+              {form.formState.errors.category_id ? (
+                <p className="text-xs text-red-600">{form.formState.errors.category_id.message}</p>
+              ) : null}
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <label className="text-sm font-medium">Title</label>
-              <Input {...form.register('title', { required: true })} placeholder="e.g. Samsung Galaxy S24" />
+              <Input
+                {...form.register('title', {
+                  required: 'Title is required.',
+                  minLength: { value: 3, message: 'Title must be at least 3 characters.' },
+                })}
+                placeholder="e.g. Samsung Galaxy S24"
+              />
+              {form.formState.errors.title ? (
+                <p className="text-xs text-red-600">{form.formState.errors.title.message}</p>
+              ) : null}
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <label className="text-sm font-medium">Description</label>
               <textarea
                 rows={4}
-                {...form.register('description', { required: true })}
+                {...form.register('description', {
+                  required: 'Description is required.',
+                  minLength: { value: 10, message: 'Description must be at least 10 characters.' },
+                })}
                 placeholder="Describe condition, features, what is included..."
                 className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs"
               />
+              {form.formState.errors.description ? (
+                <p className="text-xs text-red-600">{form.formState.errors.description.message}</p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Price (INR)</label>
-              <Input type="number" min="0" step="1" {...form.register('price')} placeholder="1000" />
+              <Input
+                type="number"
+                min="0"
+                step="1"
+                {...form.register('price', {
+                  min: { value: 0, message: 'Price cannot be negative.' },
+                })}
+                placeholder="1000"
+              />
+              {form.formState.errors.price ? (
+                <p className="text-xs text-red-600">{form.formState.errors.price.message}</p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Selling mode</label>
@@ -345,11 +378,33 @@ export function ListingFormPage() {
                 <div className="grid gap-4 rounded-lg border bg-muted/20 p-4 sm:col-span-2 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label className="text-sm font-medium">Base amount (INR)</label>
-                    <Input type="number" min="1" {...form.register('base_amount')} placeholder="1000" />
+                    <Input
+                      type="number"
+                      min="1"
+                      {...form.register('base_amount', {
+                        required: 'Base amount is required for auctions.',
+                        min: { value: 1, message: 'Base amount must be at least ₹1.' },
+                      })}
+                      placeholder="1000"
+                    />
+                    {form.formState.errors.base_amount ? (
+                      <p className="text-xs text-red-600">{form.formState.errors.base_amount.message}</p>
+                    ) : null}
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-sm font-medium">Bid increment (INR)</label>
-                    <Input type="number" min="1" {...form.register('increment_amount')} placeholder="100" />
+                    <Input
+                      type="number"
+                      min="1"
+                      {...form.register('increment_amount', {
+                        required: 'Bid increment is required.',
+                        min: { value: 1, message: 'Increment must be at least ₹1.' },
+                      })}
+                      placeholder="100"
+                    />
+                    {form.formState.errors.increment_amount ? (
+                      <p className="text-xs text-red-600">{form.formState.errors.increment_amount.message}</p>
+                    ) : null}
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-sm font-medium">Starts at</label>
@@ -361,6 +416,9 @@ export function ListingFormPage() {
                           !v || new Date(v) >= new Date(Date.now() - 60000) || 'Start date cannot be in the past',
                       })}
                     />
+                    {form.formState.errors.starts_at ? (
+                      <p className="text-xs text-red-600">{form.formState.errors.starts_at.message}</p>
+                    ) : null}
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-sm font-medium">Ends at</label>
@@ -372,7 +430,64 @@ export function ListingFormPage() {
                           !v || !startVal || new Date(v) > new Date(startVal) || 'End date must be after start date',
                       })}
                     />
+                    {form.formState.errors.ends_at ? (
+                      <p className="text-xs text-red-600">{form.formState.errors.ends_at.message}</p>
+                    ) : null}
                   </div>
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Reserve price (INR, optional)</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      {...form.register('reserve_price', {
+                        validate: (v) => {
+                          if (!v) return true
+                          const base = Number(form.getValues('base_amount') || 0)
+                          return Number(v) >= base || 'Reserve price cannot be below starting price.'
+                        },
+                      })}
+                      placeholder="Optional minimum selling price"
+                    />
+                    {form.formState.errors.reserve_price ? (
+                      <p className="text-xs text-red-600">{form.formState.errors.reserve_price.message}</p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Buy Now price (INR, optional)</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      {...form.register('buy_now_price', {
+                        validate: (v) => {
+                          if (!v) return true
+                          const base = Number(form.getValues('base_amount') || 0)
+                          return Number(v) > base || 'Buy Now price must be greater than starting price.'
+                        },
+                      })}
+                      placeholder="Optional instant purchase price"
+                    />
+                    {form.formState.errors.buy_now_price ? (
+                      <p className="text-xs text-red-600">{form.formState.errors.buy_now_price.message}</p>
+                    ) : null}
+                  </div>
+                  <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                    <input type="checkbox" {...form.register('auto_extend_enabled')} />
+                    Enable anti-sniping (auto-extend auction when a bid arrives near closing)
+                  </label>
+                  {form.watch('auto_extend_enabled') ? (
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">Extension window (minutes)</label>
+                      <Input
+                        type="number"
+                        min="1"
+                        max="30"
+                        defaultValue={2}
+                        {...form.register('auto_extend_minutes', {
+                          min: { value: 1, message: 'Minimum 1 minute.' },
+                        })}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               )
             })() : null}

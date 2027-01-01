@@ -19,6 +19,8 @@ export function CartPage() {
   if (isError) return <ErrorState message={error.message} onRetry={refetch} />
 
   const items = data?.items || []
+  const availableItems = items.filter((item) => item.status === 'approved')
+  const unavailableItems = items.filter((item) => item.status !== 'approved')
   const total = data?.total || 0
   const addresses = addressesQuery.data || []
 
@@ -52,12 +54,19 @@ export function CartPage() {
                       {item.title}
                     </Link>
                     <p className="text-sm font-medium text-primary">{formatPrice(item.price, item.currency)}</p>
-                    <p className="text-xs text-muted-foreground">Qty: {item.quantity}</p>
+                    {item.status === 'approved' ? (
+                      <p className="text-xs text-muted-foreground">Qty: {item.quantity}</p>
+                    ) : (
+                      <p className="text-xs font-medium text-destructive">
+                        Unavailable — this listing is no longer approved.
+                      </p>
+                    )}
                   </div>
                   <Button
                     variant="ghost"
                     size="icon-sm"
                     className="text-destructive"
+                    aria-label={`Remove ${item.title} from cart`}
                     onClick={() => removeFromCart.mutate(item.listing_id)}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -73,9 +82,15 @@ export function CartPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Subtotal</span>
+                <span className="text-muted-foreground">Available subtotal</span>
                 <span className="font-semibold">{formatPrice(total)}</span>
               </div>
+              {unavailableItems.length > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {unavailableItems.length} unavailable {unavailableItems.length === 1 ? 'item is' : 'items are'} in your cart.
+                  They are excluded from checkout; remove them with the trash button.
+                </p>
+              ) : null}
               {addresses.length > 0 ? (
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium">Delivery address</label>
@@ -93,9 +108,15 @@ export function CartPage() {
                   </select>
                 </div>
               ) : null}
-              <Link to="/checkout" className="block">
-                <Button className="w-full">Proceed to Checkout</Button>
-              </Link>
+              {availableItems.length > 0 ? (
+                <Link to="/checkout" className="block">
+                  <Button className="w-full">Proceed to Checkout</Button>
+                </Link>
+              ) : (
+                <Button className="w-full" disabled>
+                  No available items
+                </Button>
+              )}
             </CardContent>
           </Card>
         </div>

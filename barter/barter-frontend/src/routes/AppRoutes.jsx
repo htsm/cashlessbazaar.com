@@ -13,10 +13,6 @@ import SellerDashboard from '../pages/seller/SellerDashboard';
 import MyListingsPage from '../pages/seller/MyListingsPage';
 import CreateListingPage from '../pages/seller/CreateListingPage';
 
-function AdminDashboard() {
-  return <h1>Admin Dashboard</h1>;
-}
-
 export default function AppRoutes() {
   return (
     <Routes>
@@ -37,8 +33,6 @@ export default function AppRoutes() {
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/vendor-profile" element={<VendorProfilePage />} />
       </Route>
-
-      <Route path="/admin" element={<AdminDashboard />} />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

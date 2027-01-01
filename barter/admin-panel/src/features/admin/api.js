@@ -1,8 +1,6 @@
 import { adminClient } from '@/api/admin-client'
 
 export const adminApi = {
-  sendOtp: (mobile) =>
-    adminClient.post('/admin/auth/send-otp', { mobile }).then((r) => r.data),
   login: (payload) =>
     adminClient.post('/admin/auth/login', payload).then((r) => r.data),
   logout: () => adminClient.post('/admin/auth/logout').then((r) => r.data),

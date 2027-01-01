@@ -4,14 +4,6 @@ import { toast } from 'sonner'
 import { adminApi } from './api'
 import { useAdminAuthStore } from '@/store/admin-auth-store'
 
-export function useAdminSendOtp() {
-  return useMutation({
-    mutationFn: (mobile) => adminApi.sendOtp(mobile),
-    onSuccess: (res) => toast.success(res.message || 'Admin OTP sent.'),
-    onError: (err) => toast.error(err.message),
-  })
-}
-
 export function useAdminLogin() {
   const navigate = useNavigate()
   const setSession = useAdminAuthStore((s) => s.setSession)

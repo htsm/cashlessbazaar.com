@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
 import { useAddresses, useDeleteAddress, useSaveAddress } from '../hooks'
 
@@ -24,6 +25,7 @@ export function AddressesPage() {
   const deleteAddress = useDeleteAddress()
   const [editingId, setEditingId] = useState(null)
   const [showForm, setShowForm] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState(null)
 
   const form = useForm({ defaultValues: EMPTY_FORM })
 
@@ -86,27 +88,57 @@ export function AddressesPage() {
             <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">Full name</label>
-                <Input {...form.register('full_name', { required: true })} placeholder="Full name" />
+                <Input {...form.register('full_name', { required: 'Full name is required.' })} placeholder="Full name" />
+                {form.formState.errors.full_name ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.full_name.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">Phone</label>
-                <Input {...form.register('phone', { required: true })} placeholder="9876543210" />
+                <Input
+                  {...form.register('phone', {
+                    required: 'Phone number is required.',
+                    pattern: { value: /^[0-9+\-\s]{7,15}$/, message: 'Enter a valid phone number.' },
+                  })}
+                  placeholder="9876543210"
+                />
+                {form.formState.errors.phone ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.phone.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <label className="text-sm font-medium">Address line</label>
-                <Input {...form.register('line1', { required: true })} placeholder="House no., street, area" />
+                <Input {...form.register('line1', { required: 'Address line is required.' })} placeholder="House no., street, area" />
+                {form.formState.errors.line1 ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.line1.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">City</label>
-                <Input {...form.register('city', { required: true })} placeholder="City" />
+                <Input {...form.register('city', { required: 'City is required.' })} placeholder="City" />
+                {form.formState.errors.city ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.city.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">State</label>
-                <Input {...form.register('state', { required: true })} placeholder="State" />
+                <Input {...form.register('state', { required: 'State is required.' })} placeholder="State" />
+                {form.formState.errors.state ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.state.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">Postal code</label>
-                <Input {...form.register('postal_code', { required: true })} placeholder="700001" />
+                <Input
+                  {...form.register('postal_code', {
+                    required: 'Postal code is required.',
+                    pattern: { value: /^[0-9A-Za-z\-\s]{4,12}$/, message: 'Enter a valid postal code.' },
+                  })}
+                  placeholder="700001"
+                />
+                {form.formState.errors.postal_code ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.postal_code.message}</p>
+                ) : null}
               </div>
               <label className="flex items-center gap-2 self-end pb-2 text-sm">
                 <input type="checkbox" {...form.register('is_default')} />
@@ -155,7 +187,7 @@ export function AddressesPage() {
                     variant="ghost"
                     size="sm"
                     className="gap-1 text-destructive hover:text-destructive"
-                    onClick={() => deleteAddress.mutate(addr.id)}
+                    onClick={() => setDeleteTarget(addr)}
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Delete
                   </Button>
@@ -165,6 +197,20 @@ export function AddressesPage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete Address"
+        description={`Are you sure you want to delete the address for "${deleteTarget?.full_name || ''}"? This action cannot be undone.`}
+        loading={deleteAddress.isPending}
+        onConfirm={() => {
+          if (!deleteTarget) return
+          deleteAddress.mutate(deleteTarget.id, {
+            onSuccess: () => setDeleteTarget(null),
+          })
+        }}
+      />
     </div>
   )
 }

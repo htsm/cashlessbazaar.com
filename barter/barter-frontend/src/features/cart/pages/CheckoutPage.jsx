@@ -10,15 +10,14 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
 import { formatPrice } from '@/lib/format'
+import { openRazorpayCheckout } from '@/lib/razorpay'
 import { useCart } from '../hooks'
-
-const DUMMY_RAZORPAY_KEY = 'rzp_test_dummy_key_123456'
 
 export function CheckoutPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data, isLoading, isError, error, refetch } = useCart()
-  const [paymentMethod, setPaymentMethod] = useState('cod')
+  const [paymentMethod, setPaymentMethod] = useState('razorpay')
   const [confirmed, setConfirmed] = useState(null)
   const [countdown, setCountdown] = useState(10)
 
@@ -35,35 +34,61 @@ export function CheckoutPage() {
 
   useEffect(() => {
     if (!confirmed) return undefined
-    const timer = setInterval(() => {
-      setCountdown((c) => {
-        if (c <= 1) {
-          clearInterval(timer)
-          navigate('/', { replace: true })
-          return 0
-        }
-        return c - 1
-      })
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [confirmed, navigate])
+    if (countdown <= 0) {
+      navigate('/', { replace: true })
+      return undefined
+    }
+
+    const timer = setTimeout(() => setCountdown(countdown - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [confirmed, countdown, navigate])
 
   const placeOrder = useMutation({
-    mutationFn: (payload) => apiClient.post('/cart/checkout', payload),
-    onSuccess: (res) => {
-      const result = res.data?.data || {}
+    mutationFn: async (payload) => {
+      const checkoutRes = await apiClient.post('/cart/checkout', payload)
+      const result = checkoutRes.data?.data || {}
+
+      if (payload.payment_method === 'razorpay') {
+        const orderRes = await apiClient.post('/payments/razorpay/create-order', {
+          purpose: 'order',
+          payment_id: result.payment_id,
+        })
+        const rzpOrder = orderRes.data?.data
+        const rzpResponse = await openRazorpayCheckout({
+          keyId: rzpOrder.razorpay_key_id,
+          orderId: rzpOrder.razorpay_order_id,
+          amount: rzpOrder.amount,
+          currency: rzpOrder.currency,
+          description: 'CashlessBazar Order Payment',
+          prefill: {
+            name: payload.shipping_address?.full_name || '',
+            contact: payload.shipping_address?.phone || '',
+          },
+        })
+        await apiClient.post('/payments/razorpay/verify', {
+          ...rzpResponse,
+          purpose: 'order',
+        })
+      }
+      return { ...result, paymentMethod: payload.payment_method }
+    },
+    onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ['cart'] })
       qc.invalidateQueries({ queryKey: ['orders'] })
-
-      if (paymentMethod === 'razorpay') {
-        toast.info(`Razorpay modal (dummy key: ${DUMMY_RAZORPAY_KEY}) — payment simulated!`)
-      } else {
-        toast.success('Order placed with Cash on Delivery!')
-      }
-      setConfirmed({ ...result, paymentMethod })
+      toast.success(
+        result.paymentMethod === 'razorpay'
+          ? 'Payment verified and order confirmed!'
+          : 'Order placed with Cash on Delivery!',
+      )
+      setConfirmed(result)
       setCountdown(10)
     },
-    onError: (err) => toast.error(err.message || 'Could not place order.'),
+    onError: (err) => {
+      if (err.status === 400 && err.message === 'No available items in cart.') {
+        qc.invalidateQueries({ queryKey: ['cart'] })
+      }
+      toast.error(err.message || 'Could not place order.')
+    },
   })
 
   if (confirmed) {
@@ -94,15 +119,25 @@ export function CheckoutPage() {
   if (isLoading) return <LoadingState label="Loading checkout..." />
   if (isError) return <ErrorState message={error.message} onRetry={refetch} />
 
-  const items = data?.items || []
+  const cartItems = data?.items || []
+  const items = cartItems.filter((item) => item.status === 'approved')
+  const unavailableItems = cartItems.length - items.length
   const total = data?.total || 0
 
   if (items.length === 0) {
     return (
       <EmptyState
-        title="Nothing to checkout"
-        description="Your cart is empty."
-        action={<Link to="/listings"><Button>Browse listings</Button></Link>}
+        title={cartItems.length > 0 ? 'No available items to checkout' : 'Nothing to checkout'}
+        description={
+          cartItems.length > 0
+            ? 'The items in your cart are no longer approved. Remove them or choose other listings.'
+            : 'Your cart is empty.'
+        }
+        action={
+          cartItems.length > 0
+            ? <Link to="/cart"><Button>Review cart</Button></Link>
+            : <Link to="/listings"><Button>Browse listings</Button></Link>
+        }
       />
     )
   }
@@ -130,27 +165,57 @@ export function CheckoutPage() {
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">Full name</label>
-                <Input {...form.register('full_name', { required: true })} placeholder="Full name" />
+                <Input {...form.register('full_name', { required: 'Full name is required.' })} placeholder="Full name" />
+                {form.formState.errors.full_name ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.full_name.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">Phone</label>
-                <Input {...form.register('phone', { required: true })} placeholder="9876543210" />
+                <Input
+                  {...form.register('phone', {
+                    required: 'Phone number is required.',
+                    pattern: { value: /^[0-9+\-\s]{7,15}$/, message: 'Enter a valid phone number.' },
+                  })}
+                  placeholder="9876543210"
+                />
+                {form.formState.errors.phone ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.phone.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <label className="text-sm font-medium">Address line</label>
-                <Input {...form.register('line1', { required: true })} placeholder="Street, area, landmark" />
+                <Input {...form.register('line1', { required: 'Address line is required.' })} placeholder="Street, area, landmark" />
+                {form.formState.errors.line1 ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.line1.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">City</label>
-                <Input {...form.register('city', { required: true })} placeholder="Kolkata" />
+                <Input {...form.register('city', { required: 'City is required.' })} placeholder="Kolkata" />
+                {form.formState.errors.city ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.city.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">State</label>
-                <Input {...form.register('state', { required: true })} placeholder="West Bengal" />
+                <Input {...form.register('state', { required: 'State is required.' })} placeholder="West Bengal" />
+                {form.formState.errors.state ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.state.message}</p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium">Postal code</label>
-                <Input {...form.register('postal_code', { required: true })} placeholder="700001" />
+                <Input
+                  {...form.register('postal_code', {
+                    required: 'Postal code is required.',
+                    pattern: { value: /^[0-9A-Za-z\-\s]{4,12}$/, message: 'Enter a valid postal code.' },
+                  })}
+                  placeholder="700001"
+                />
+                {form.formState.errors.postal_code ? (
+                  <p className="text-xs text-red-600">{form.formState.errors.postal_code.message}</p>
+                ) : null}
               </div>
             </CardContent>
           </Card>
@@ -163,6 +228,7 @@ export function CheckoutPage() {
             <CardContent className="grid gap-3 sm:grid-cols-2">
               <button
                 type="button"
+                disabled={placeOrder.isPending}
                 onClick={() => setPaymentMethod('cod')}
                 className={`flex items-center gap-3 rounded-lg border p-4 text-left transition ${
                   paymentMethod === 'cod' ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
@@ -176,6 +242,7 @@ export function CheckoutPage() {
               </button>
               <button
                 type="button"
+                disabled={placeOrder.isPending}
                 onClick={() => setPaymentMethod('razorpay')}
                 className={`flex items-center gap-3 rounded-lg border p-4 text-left transition ${
                   paymentMethod === 'razorpay' ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
@@ -196,6 +263,11 @@ export function CheckoutPage() {
             <CardTitle className="text-lg">Order Summary</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            {unavailableItems > 0 ? (
+              <p className="rounded-md border border-destructive/20 bg-destructive/5 p-3 text-xs text-destructive">
+                {unavailableItems} unavailable {unavailableItems === 1 ? 'item is' : 'items are'} excluded from this order. Remove them from your cart separately.
+              </p>
+            ) : null}
             <div className="space-y-2 text-sm">
               {items.map((i) => (
                 <div key={i.id} className="flex justify-between gap-2">
@@ -209,7 +281,13 @@ export function CheckoutPage() {
               <span className="text-primary">{formatPrice(total)}</span>
             </div>
             <Button type="submit" className="w-full" disabled={placeOrder.isPending}>
-              {placeOrder.isPending ? 'Placing order...' : 'Place Order'}
+              {placeOrder.isPending
+                ? paymentMethod === 'razorpay'
+                  ? 'Preparing payment...'
+                  : 'Placing order...'
+                : paymentMethod === 'razorpay'
+                  ? 'Pay & Place Order'
+                  : 'Place Order'}
             </Button>
           </CardContent>
         </Card>

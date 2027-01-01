@@ -25,10 +25,12 @@ The implementation keeps the live SQL names for compatibility:
 | Listing image path | `listing_images.image_url` | `listing_images.file_path` |
 | Listing image order | `listing_images.order_no` | `listing_images.sort_order` |
 | User session token | `user_sessions.refresh_token_hash` | `user_sessions.token_hash` |
-| Admin mobile OTP | `admins.mobile` added | Mobile admin login |
+| Admin mobile | `admins.mobile` added | Optional admin contact number |
 
 New code must use these live names until a later migration explicitly renames them.
 
-## Admin OTP Alignment
+## Admin Authentication
 
-`admins.mobile` and `admins.mobile_verified_at` were added for OTP-based admin login. The existing `password_hash` remains available for compatibility and migration.
+Admins are stored separately from users in `admins`. Email/password login
+compares the submitted password with `admins.password_hash`; `admins.mobile`
+is optional and is not used for authentication.

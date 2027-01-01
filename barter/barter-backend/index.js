@@ -1,5 +1,6 @@
 
 import express from 'express';
+import http from 'node:http';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
@@ -29,6 +30,10 @@ import auctionRoutes from './routes/auction-routes.js';
 import membershipRoutes from './routes/membership-routes.js';
 import trustRoutes from './routes/trust-routes.js';
 import adminManageRoutes from './routes/admin-manage-routes.js';
+import contactRoutes from './routes/contact-routes.js';
+import { startAuctionWorker } from './jobs/auction-worker.js';
+import paymentRoutes from './routes/payment-routes.js';
+import { initSocket } from './socket/socket-server.js';
 
 const app = express();
 
@@ -44,7 +49,7 @@ app.use(
 // CORS configuration
 app.use(
   cors({
-    origin: env.clientUrl,
+    origin: [env.clientUrl, env.adminClientUrl],
     credentials: true,
   }),
 );
@@ -96,6 +101,8 @@ app.use('/api/auctions', auctionRoutes);
 app.use('/api/plans', membershipRoutes);
 app.use('/api/trust', trustRoutes);
 app.use('/api/admin', adminManageRoutes);
+app.use('/api', contactRoutes);
+app.use('/api', paymentRoutes);
 
 // Unknown API endpoint
 app.use((req, res) => {
@@ -158,12 +165,17 @@ app.use((error, req, res, _next) => {
 const startServer = async () => {
   try {
     await testDatabaseConnection();
+    startAuctionWorker(15000);
 
-    app.listen(env.port, () => {
+    const httpServer = http.createServer(app);
+    initSocket(httpServer);
+
+    httpServer.listen(env.port, () => {
       console.log(`Server running at http://localhost:${env.port}`);
       console.log(
         `Health API: http://localhost:${env.port}/api/health`,
       );
+      console.log('Socket.IO realtime chat is ready.');
     });
   } catch (error) {
     console.error(

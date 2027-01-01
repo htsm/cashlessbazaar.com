@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -5,13 +6,25 @@ import { Trash2, Users } from 'lucide-react'
 import { adminClient } from '@/api/admin-client'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { AdminFilterBar } from '@/components/common/AdminFilterBar'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
+import { matchesSearch, uniqueValues } from '@/lib/filter'
 import { formatDate, formatPrice } from '@/lib/format'
 
 export function AdminUsersPage() {
   const [searchParams] = useSearchParams()
   const tab = searchParams.get('tab') || 'users'
   const qc = useQueryClient()
+
+  const [filters, setFilters] = useState({ tab, search: '', status: 'all' })
+
+  if (filters.tab !== tab) {
+    setFilters({ tab, search: '', status: 'all' })
+  }
+
+  const search = filters.search
+  const statusFilter = filters.status
 
   const usersQuery = useQuery({
     queryKey: ['admin-users'],
@@ -37,6 +50,7 @@ export function AdminUsersPage() {
     onError: (err) => toast.error(err.message),
   })
 
+  const [deleteTarget, setDeleteTarget] = useState(null)
   const deleteUser = useMutation({
     mutationFn: (id) => adminClient.delete(`/admin/users/${id}`),
     onSuccess: (res) => {
@@ -46,6 +60,46 @@ export function AdminUsersPage() {
     onError: (err) => toast.error(err.message),
   })
 
+  const users = usersQuery.data || []
+  const listings = listingsQuery.data || []
+  const isUsersTab = tab === 'users'
+  const activeItems = isUsersTab ? users : listings
+  const hasActiveFilters = Boolean(search.trim()) || statusFilter !== 'all'
+
+  const resetFilters = () => {
+    setFilters((prev) => ({ ...prev, search: '', status: 'all' }))
+  }
+
+  const statusOptions = [
+    { value: 'all', label: 'All statuses' },
+    ...uniqueValues(activeItems, 'status').map((value) => ({
+      value,
+      label: String(value).replaceAll('_', ' '),
+    })),
+  ]
+
+  const filteredUsers = users.filter(
+    (u) =>
+      matchesSearch(search, `#${u.id}`, u.id, u.name, u.mobile, u.email, u.city, u.state, u.status) &&
+      (statusFilter === 'all' || u.status === statusFilter),
+  )
+
+  const filteredListings = listings.filter(
+    (item) =>
+      matchesSearch(
+        search,
+        `#${item.id}`,
+        item.id,
+        item.title,
+        item.category_title,
+        item.seller_name,
+        item.seller_mobile,
+        item.selling_mode,
+        item.listing_type,
+        item.status,
+      ) && (statusFilter === 'all' || item.status === statusFilter),
+  )
+
   return (
     <div className="space-y-6">
       <div>
@@ -53,13 +107,45 @@ export function AdminUsersPage() {
         <p className="text-sm text-muted-foreground">Manage users, products, and services.</p>
       </div>
 
-      {tab === 'users' ? (
+      <AdminFilterBar
+        search={search}
+        onSearchChange={(value) => setFilters((prev) => ({ ...prev, search: value }))}
+        searchPlaceholder={
+          isUsersTab
+            ? 'Search users by ID, name, mobile or email...'
+            : `Search ${tab} by ID, title, category or seller...`
+        }
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            value: statusFilter,
+            onChange: (value) => setFilters((prev) => ({ ...prev, status: value })),
+            options: statusOptions,
+          },
+        ]}
+        onReset={resetFilters}
+        hasActiveFilters={hasActiveFilters}
+      />
+
+      {isUsersTab ? (
         usersQuery.isLoading ? (
           <LoadingState label="Loading users..." />
         ) : usersQuery.isError ? (
           <ErrorState message={usersQuery.error.message} onRetry={usersQuery.refetch} />
-        ) : (usersQuery.data || []).length === 0 ? (
+        ) : users.length === 0 ? (
           <EmptyState icon={Users} title="No users found" />
+        ) : filteredUsers.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="No users match your filters"
+            description="Try clearing or changing the search and filters."
+            action={
+              <Button size="sm" variant="outline" onClick={resetFilters}>
+                Reset filters
+              </Button>
+            }
+          />
         ) : (
           <div className="overflow-x-auto rounded-lg border bg-background">
             <table className="w-full text-left text-sm">
@@ -75,7 +161,7 @@ export function AdminUsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {usersQuery.data.map((u) => (
+                {filteredUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-muted/20">
                     <td className="px-4 py-3 text-muted-foreground">#{u.id}</td>
                     <td className="px-4 py-3 font-medium">{u.name || 'Unnamed'}</td>
@@ -111,7 +197,7 @@ export function AdminUsersPage() {
                           size="sm"
                           variant="ghost"
                           className="text-destructive hover:text-destructive"
-                          onClick={() => deleteUser.mutate(u.id)}
+                          onClick={() => setDeleteTarget(u)}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -127,8 +213,18 @@ export function AdminUsersPage() {
         <LoadingState label={`Loading ${tab}...`} />
       ) : listingsQuery.isError ? (
         <ErrorState message={listingsQuery.error.message} onRetry={listingsQuery.refetch} />
-      ) : (listingsQuery.data || []).length === 0 ? (
+      ) : listings.length === 0 ? (
         <EmptyState title={`No ${tab} found`} />
+      ) : filteredListings.length === 0 ? (
+        <EmptyState
+          title={`No ${tab} match your filters`}
+          description="Try clearing or changing the search and filters."
+          action={
+            <Button size="sm" variant="outline" onClick={resetFilters}>
+              Reset filters
+            </Button>
+          }
+        />
       ) : (
         <div className="overflow-x-auto rounded-lg border bg-background">
           <table className="w-full text-left text-sm">
@@ -145,7 +241,7 @@ export function AdminUsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {listingsQuery.data.map((item) => (
+              {filteredListings.map((item) => (
                 <tr key={item.id} className="hover:bg-muted/20">
                   <td className="px-4 py-3 text-muted-foreground">#{item.id}</td>
                   <td className="px-4 py-3 font-medium">{item.title}</td>
@@ -163,6 +259,20 @@ export function AdminUsersPage() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete User"
+        description={`Are you sure you want to delete user "${deleteTarget?.name || deleteTarget?.mobile || ''}"? This action cannot be undone.`}
+        loading={deleteUser.isPending}
+        onConfirm={() => {
+          if (!deleteTarget) return
+          deleteUser.mutate(deleteTarget.id, {
+            onSuccess: () => setDeleteTarget(null),
+          })
+        }}
+      />
     </div>
   )
 }

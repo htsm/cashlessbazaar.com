@@ -1,6 +1,18 @@
 import express from 'express';
 import { authenticateUser } from '../middleware/auth-middleware.js';
 import { executeQuery } from '../services/mysql-services.js';
+import { emitToConversation } from '../socket/socket-server.js';
+
+const getMessageWithSender = async (messageId) => {
+  const rows = await executeQuery(
+    `SELECT m.*, u.name AS sender_name
+     FROM messages m
+     JOIN users u ON u.id = m.sender_id
+     WHERE m.id = ? LIMIT 1`,
+    [messageId],
+  );
+  return rows[0] || null;
+};
 
 const router = express.Router();
 router.use(authenticateUser);
@@ -130,10 +142,14 @@ router.post('/conversations/:id/messages', async (req, res, next) => {
     );
     await executeQuery('UPDATE conversations SET last_message_at = NOW() WHERE id = ?', [convId]);
 
+    const message = await getMessageWithSender(result.insertId);
+    await emitToConversation(convId, 'message:new', message);
+    await emitToConversation(convId, 'conversation:updated', { conversation_id: convId });
+
     res.status(201).json({
       success: true,
       message: 'Message sent.',
-      data: { id: result.insertId, conversation_id: convId, sender_id: req.user.id, type: 'text', body },
+      data: message,
     });
   } catch (error) {
     next(error);
@@ -181,16 +197,26 @@ router.post('/conversations/:id/offers', async (req, res, next) => {
     );
     const nextVersion = verRows[0].next_version;
 
-    await executeQuery(
+    const offerResult = await executeQuery(
       `INSERT INTO exchange_offers (exchange_id, offered_by, offered_listing_id, version, cash_difference, cash_paid_by, status)
        VALUES (?, ?, ?, ?, ?, ?, 'open')`,
       [exchangeId, req.user.id, offeredListingId, nextVersion, cashDifference, cashPaidBy],
     );
-    await executeQuery(
+    const messageResult = await executeQuery(
       `INSERT INTO messages (conversation_id, sender_id, type, body) VALUES (?, ?, 'offer', ?)`,
       [convId, req.user.id, `Proposed exchange offer (Listing #${offeredListingId}, cash diff: ₹${cashDifference})`],
     );
     await executeQuery('UPDATE conversations SET last_message_at = NOW() WHERE id = ?', [convId]);
+
+    const message = await getMessageWithSender(messageResult.insertId);
+    await emitToConversation(convId, 'message:new', message);
+    await emitToConversation(convId, 'offer:updated', {
+      conversation_id: convId,
+      exchange_id: exchangeId,
+      offer_id: offerResult.insertId,
+      status: 'open',
+    });
+    await emitToConversation(convId, 'conversation:updated', { conversation_id: convId });
 
     res.status(201).json({ success: true, message: 'Exchange offer sent.' });
   } catch (error) {
@@ -206,6 +232,20 @@ router.patch('/offers/:offerId', async (req, res, next) => {
     if (!['accepted', 'rejected'].includes(action)) {
       return res.status(400).json({ success: false, message: 'Invalid action.' });
     }
+
+    const offers = await executeQuery(
+      `SELECT eo.id, eo.exchange_id, e.conversation_id
+       FROM exchange_offers eo
+       JOIN exchanges e ON e.id = eo.exchange_id
+       JOIN conversations c ON c.id = e.conversation_id
+       WHERE eo.id = ? AND (c.buyer_id = ? OR c.seller_id = ?)
+       LIMIT 1`,
+      [offerId, req.user.id, req.user.id],
+    );
+    if (!offers.length) {
+      return res.status(404).json({ success: false, message: 'Offer not found.' });
+    }
+    const offer = offers[0];
 
     await executeQuery('UPDATE exchange_offers SET status = ? WHERE id = ?', [action, offerId]);
     if (action === 'accepted') {
@@ -226,6 +266,16 @@ router.patch('/offers/:offerId', async (req, res, next) => {
       );
     }
 
+    await emitToConversation(offer.conversation_id, 'offer:updated', {
+      conversation_id: offer.conversation_id,
+      exchange_id: offer.exchange_id,
+      offer_id: offer.id,
+      status: action,
+    });
+    await emitToConversation(offer.conversation_id, 'conversation:updated', {
+      conversation_id: offer.conversation_id,
+    });
+
     res.status(200).json({ success: true, message: `Offer ${action}.` });
   } catch (error) {
     next(error);
@@ -245,13 +295,25 @@ router.post('/exchanges/:exchangeId/complete', async (req, res, next) => {
     }
     const exchange = rows[0];
     await executeQuery('UPDATE exchanges SET status = ? WHERE id = ?', ['completed', exchangeId]);
-    await executeQuery(
+    const messageResult = await executeQuery(
       `INSERT INTO messages (conversation_id, sender_id, type, body) VALUES (?, ?, 'text', ?)`,
       [exchange.conversation_id, req.user.id, 'Marked this exchange as completed.'],
     );
     await executeQuery('UPDATE conversations SET last_message_at = NOW() WHERE id = ?', [
       exchange.conversation_id,
     ]);
+
+    const message = await getMessageWithSender(messageResult.insertId);
+    await emitToConversation(exchange.conversation_id, 'message:new', message);
+    await emitToConversation(exchange.conversation_id, 'exchange:updated', {
+      conversation_id: exchange.conversation_id,
+      exchange_id: exchangeId,
+      status: 'completed',
+    });
+    await emitToConversation(exchange.conversation_id, 'conversation:updated', {
+      conversation_id: exchange.conversation_id,
+    });
+
     res.status(200).json({ success: true, message: 'Exchange marked as completed.' });
   } catch (error) {
     next(error);

@@ -53,8 +53,7 @@ adminClient.interceptors.response.use(
     const original = error.config
     const isAuthEndpoint =
       original?.url?.includes('/admin/auth/refresh') ||
-      original?.url?.includes('/admin/auth/login') ||
-      original?.url?.includes('/admin/auth/send-otp')
+      original?.url?.includes('/admin/auth/login')
 
     if (
       error.response?.status === 401 &&

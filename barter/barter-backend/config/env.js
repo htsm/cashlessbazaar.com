@@ -6,6 +6,7 @@ export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 5000,
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  adminClientUrl: process.env.ADMIN_CLIENT_URL || 'http://localhost:5174',
 
   database: {
     host: process.env.DB_HOST || '127.0.0.1',

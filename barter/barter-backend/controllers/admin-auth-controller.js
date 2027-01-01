@@ -1,17 +1,11 @@
-import {
-  generateAndSaveOtp,
-  verifyOtp,
-} from '../services/otp-service.js';
+import bcrypt from 'bcryptjs';
 import {
   generateAdminAccessToken,
   generateRefreshToken,
   hashRefreshToken,
 } from '../services/jwt.js';
 import { executeQuery, executeTransaction } from '../services/mysql-services.js';
-import { loginAdminByOtp } from '../services/admin-auth-service.js';
 import { env } from '../config/env.js';
-
-const STATIC_ADMIN_OTP = '123456';
 
 const getAdminPermissions = async (adminId) => {
   const rows = await executeQuery(
@@ -25,56 +19,36 @@ const getAdminPermissions = async (adminId) => {
   return rows.map((r) => r.perm_key);
 };
 
-export const sendAdminOtp = async (req, res, next) => {
-  try {
-    const mobile = String(req.body.mobile || '');
-    if (!/^[0-9]{10,15}$/.test(mobile)) {
-      return res.status(400).json({ success: false, message: 'Valid mobile number is required.' });
-    }
-    await loginAdminByOtp(mobile);
-    // Random OTP generation commented out until SMS sending is set up:
-    // const result = await generateAndSaveOtp(mobile, 'login');
-    res.status(200).json({
-      success: true,
-      message: 'OTP sent successfully.',
-      data: {
-        expiresIn: 300,
-        ...(env.nodeEnv === 'development' ? { developmentOtp: STATIC_ADMIN_OTP } : {}),
-      },
-    });
-  } catch (error) {
-    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
-    next(error);
-  }
-};
-
 export const loginAdmin = async (req, res, next) => {
   try {
-    const mobile = String(req.body.mobile || '');
-    const otp = String(req.body.otp || '');
-    if (!/^[0-9]{10,15}$/.test(mobile) || !/^[0-9]{6}$/.test(otp)) {
-      return res.status(400).json({ success: false, message: 'Valid mobile number and 6-digit OTP are required.' });
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: 'Email and password are required.' });
     }
-    // Dynamic OTP verification commented out until SMS sending is set up:
-    // await verifyOtp(mobile, otp, 'login');
-    if (otp !== STATIC_ADMIN_OTP) {
-      return res.status(400).json({ success: false, message: 'Invalid OTP.' });
+
+    const admins = await executeQuery(
+      `SELECT id, name, email, mobile, password_hash, status
+       FROM admins WHERE email = ? LIMIT 1`,
+      [email],
+    );
+    const admin = admins[0];
+    if (
+      !admin ||
+      admin.status !== 'active' ||
+      !(await bcrypt.compare(password, admin.password_hash))
+    ) {
+      return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
-    const admin = await loginAdminByOtp(mobile);
+
     const refreshToken = generateRefreshToken();
     const refreshTokenHash = hashRefreshToken(refreshToken);
 
-    await executeTransaction(async (connection) => {
-      await connection.execute(
-        `INSERT INTO admin_sessions (admin_id, token_hash, expires_at)
-         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY))`,
-        [admin.id, refreshTokenHash],
-      );
-      await connection.execute(
-        `UPDATE admins SET mobile_verified_at = COALESCE(mobile_verified_at, NOW()) WHERE id = ?`,
-        [admin.id],
-      );
-    });
+    await executeQuery(
+      `INSERT INTO admin_sessions (admin_id, token_hash, expires_at)
+       VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY))`,
+      [admin.id, refreshTokenHash],
+    );
 
     res.cookie('adminRefreshToken', refreshToken, {
       httpOnly: true,
@@ -89,7 +63,16 @@ export const loginAdmin = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Admin login successful.',
-      data: { accessToken: generateAdminAccessToken(admin), admin: { id: admin.id, name: admin.name, email: admin.email, mobile: admin.mobile, permissions } },
+      data: {
+        accessToken: generateAdminAccessToken(admin),
+        admin: {
+          id: admin.id,
+          name: admin.name,
+          email: admin.email,
+          mobile: admin.mobile,
+          permissions,
+        },
+      },
     });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });

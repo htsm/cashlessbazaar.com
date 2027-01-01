@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
 import { formatPrice, resolveImageUrl } from '@/lib/format'
+import { connectSocket, disconnectSocket } from '@/lib/socket'
 import { useAuthStore } from '@/store/auth-store'
 
 // TODO: Replace with actual user phone number from API once available
@@ -20,7 +21,104 @@ export function ChatPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
+  const accessToken = useAuthStore((s) => s.accessToken)
   const [text, setText] = useState('')
+  const [typing, setTyping] = useState({ conversationId: id, users: {} })
+  const socketRef = useRef(null)
+  const currentIdRef = useRef(id)
+  const typingTimeoutRef = useRef(null)
+
+  if (String(typing.conversationId) !== String(id)) {
+    setTyping({ conversationId: id, users: {} })
+  }
+
+  const typingUsers = typing.users
+
+  useEffect(() => {
+    currentIdRef.current = id
+  }, [id])
+
+  useEffect(() => {
+    if (!accessToken) return undefined
+
+    const socket = connectSocket(accessToken)
+    socketRef.current = socket
+
+    const handleNewMessage = (message) => {
+      if (!message?.conversation_id) return
+      const convId = String(message.conversation_id)
+
+      qc.setQueryData(['messages', convId], (old) => {
+        if (!old) return old
+        const existing = old.messages || []
+        if (existing.some((m) => String(m.id) === String(message.id))) return old
+        return { ...old, messages: [...existing, message] }
+      })
+
+      if (convId !== String(currentIdRef.current)) {
+        qc.invalidateQueries({ queryKey: ['messages', convId] })
+      }
+      qc.invalidateQueries({ queryKey: ['conversations'] })
+    }
+
+    const handleConversationUpdated = (payload) => {
+      qc.invalidateQueries({ queryKey: ['conversations'] })
+      if (payload?.conversation_id) {
+        qc.invalidateQueries({ queryKey: ['messages', String(payload.conversation_id)] })
+      }
+    }
+
+    const handleExchangeUpdate = (payload) => {
+      if (payload?.conversation_id) {
+        qc.invalidateQueries({ queryKey: ['messages', String(payload.conversation_id)] })
+      }
+    }
+
+    const handleTyping = (payload) => {
+      if (!payload?.conversation_id) return
+      if (String(payload.conversation_id) !== String(currentIdRef.current)) return
+      setTyping((prev) => {
+        const next = { ...prev.users }
+        if (payload.is_typing) {
+          next[payload.user_id] = payload.name || 'Someone'
+        } else {
+          delete next[payload.user_id]
+        }
+        return { ...prev, users: next }
+      })
+    }
+
+    const handleConnectError = (error) => {
+      console.error('Chat socket connection error:', error.message)
+    }
+
+    socket.on('message:new', handleNewMessage)
+    socket.on('conversation:updated', handleConversationUpdated)
+    socket.on('offer:updated', handleExchangeUpdate)
+    socket.on('exchange:updated', handleExchangeUpdate)
+    socket.on('typing:update', handleTyping)
+    socket.on('connect_error', handleConnectError)
+
+    return () => {
+      clearTimeout(typingTimeoutRef.current)
+      socket.off('message:new', handleNewMessage)
+      socket.off('conversation:updated', handleConversationUpdated)
+      socket.off('offer:updated', handleExchangeUpdate)
+      socket.off('exchange:updated', handleExchangeUpdate)
+      socket.off('typing:update', handleTyping)
+      socket.off('connect_error', handleConnectError)
+      disconnectSocket()
+      socketRef.current = null
+    }
+  }, [accessToken, qc])
+
+  useEffect(() => {
+    return () => {
+      if (socketRef.current && currentIdRef.current) {
+        socketRef.current.emit('typing:stop', { conversationId: currentIdRef.current })
+      }
+    }
+  }, [id])
 
   const convsQuery = useQuery({
     queryKey: ['conversations'],
@@ -30,7 +128,6 @@ export function ChatPage() {
   const messagesQuery = useQuery({
     queryKey: ['messages', id],
     enabled: Boolean(id),
-    refetchInterval: 5000,
     queryFn: async () => (await apiClient.get(`/chat/conversations/${id}/messages`)).data.data,
   })
 
@@ -38,11 +135,33 @@ export function ChatPage() {
     mutationFn: (body) => apiClient.post(`/chat/conversations/${id}/messages`, { body }),
     onSuccess: () => {
       setText('')
+      clearTimeout(typingTimeoutRef.current)
+      if (socketRef.current) {
+        socketRef.current.emit('typing:stop', { conversationId: id })
+      }
       qc.invalidateQueries({ queryKey: ['messages', id] })
       qc.invalidateQueries({ queryKey: ['conversations'] })
     },
     onError: (err) => toast.error(err.message),
   })
+
+  const handleTextChange = (e) => {
+    const value = e.target.value
+    setText(value)
+
+    const socket = socketRef.current
+    if (!socket || !id) return
+
+    clearTimeout(typingTimeoutRef.current)
+    if (value.trim()) {
+      socket.emit('typing:start', { conversationId: id })
+      typingTimeoutRef.current = setTimeout(() => {
+        socket.emit('typing:stop', { conversationId: id })
+      }, 1500)
+    } else {
+      socket.emit('typing:stop', { conversationId: id })
+    }
+  }
 
   const respondOffer = useMutation({
     mutationFn: ({ offerId, action }) => apiClient.patch(`/chat/offers/${offerId}`, { action }),
@@ -220,6 +339,12 @@ export function ChatPage() {
                   })}
                 </div>
 
+                {Object.values(typingUsers).length > 0 ? (
+                  <p className="text-xs italic text-muted-foreground">
+                    {Object.values(typingUsers).join(', ')} typing...
+                  </p>
+                ) : null}
+
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
@@ -229,7 +354,7 @@ export function ChatPage() {
                 >
                   <Input
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={handleTextChange}
                     placeholder="Type a message..."
                   />
                   <Button type="submit" size="icon" disabled={sendMessage.isPending}>

@@ -45,10 +45,13 @@ The legacy `/api/vendors/profile` routes remain available.
 
 ### Admin Authentication
 
-- `POST /api/admin/auth/send-otp`
 - `POST /api/admin/auth/login`
 - `POST /api/admin/auth/refresh`
 - `POST /api/admin/auth/logout`
+
+`POST /api/admin/auth/login` accepts an admin account's `email` and `password`.
+Admin credentials are validated against the `admins` table; this endpoint does
+not use the user OTP flow.
 
 ### Admin Categories
 

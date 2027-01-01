@@ -2,12 +2,12 @@ import bcrypt from 'bcryptjs';
 import pool from '../../config/dbConfig.js';
 
 const name = process.env.SEED_ADMIN_NAME || 'Platform Admin';
-const email = process.env.SEED_ADMIN_EMAIL;
-const mobile = process.env.SEED_ADMIN_MOBILE;
-const password = process.env.SEED_ADMIN_PASSWORD || 'ChangeMe123!';
+const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+const mobile = process.env.SEED_ADMIN_MOBILE || null;
+const password = process.env.SEED_ADMIN_PASSWORD;
 
-if (!email || !mobile) {
-  console.error('SEED_ADMIN_EMAIL and SEED_ADMIN_MOBILE are required.');
+if (!email || !password) {
+  console.error('SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are required.');
   process.exit(1);
 }
 
@@ -19,7 +19,7 @@ try {
   await connection.execute(
     `INSERT INTO admins (name, email, mobile, password_hash, status)
      VALUES (?, ?, ?, ?, 'active')
-     ON DUPLICATE KEY UPDATE name = VALUES(name), mobile = VALUES(mobile),
+     ON DUPLICATE KEY UPDATE name = VALUES(name), mobile = COALESCE(VALUES(mobile), mobile),
                                password_hash = VALUES(password_hash), status = 'active'`,
     [name, email, mobile, passwordHash],
   );

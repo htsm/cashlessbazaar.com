@@ -7,9 +7,12 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ErrorState, LoadingState } from '@/components/common/StateViews'
 import { formatPrice } from '@/lib/format'
+import { openRazorpayCheckout } from '@/lib/razorpay'
+import { useAuthStore } from '@/store/auth-store'
 
 export function PlanPage() {
   const qc = useQueryClient()
+  const user = useAuthStore((s) => s.user)
 
   const plansQuery = useQuery({
     queryKey: ['plans'],
@@ -22,7 +25,33 @@ export function PlanPage() {
   })
 
   const subscribe = useMutation({
-    mutationFn: (plan_id) => apiClient.post('/plans/subscribe', { plan_id }),
+    mutationFn: async (plan) => {
+      if (Number(plan.price) <= 0) {
+        return apiClient.post('/plans/subscribe', { plan_id: plan.id })
+      }
+      const orderRes = await apiClient.post('/payments/razorpay/create-order', {
+        purpose: 'subscription',
+        plan_id: plan.id,
+      })
+      const rzpOrder = orderRes.data?.data
+      const rzpResponse = await openRazorpayCheckout({
+        keyId: rzpOrder.razorpay_key_id,
+        orderId: rzpOrder.razorpay_order_id,
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency,
+        description: `${plan.name} Membership Plan`,
+        prefill: {
+          name: user?.name || '',
+          email: user?.email || '',
+          contact: user?.mobile || '',
+        },
+      })
+      return apiClient.post('/payments/razorpay/verify', {
+        ...rzpResponse,
+        purpose: 'subscription',
+        plan_id: plan.id,
+      })
+    },
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['my-plan'] })
       toast.success(res.data?.message || 'Plan updated.')
@@ -70,9 +99,9 @@ export function PlanPage() {
                   className="w-full"
                   variant={isCurrent ? 'outline' : 'default'}
                   disabled={isCurrent || subscribe.isPending}
-                  onClick={() => subscribe.mutate(plan.id)}
+                  onClick={() => subscribe.mutate(plan)}
                 >
-                  {isCurrent ? 'Current plan' : 'Choose plan'}
+                  {isCurrent ? 'Current plan' : Number(plan.price) > 0 ? 'Pay & Subscribe' : 'Choose plan'}
                 </Button>
               </CardContent>
             </Card>

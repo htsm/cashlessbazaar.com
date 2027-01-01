@@ -58,8 +58,17 @@ export function MyBidsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <Badge variant={b.status === 'won' ? 'default' : 'outline'} className="capitalize">
-                    {b.status === 'won' ? 'Approved' : b.status}
+                  <Badge
+                    variant={b.status === 'won' ? 'default' : b.is_leading ? 'secondary' : 'outline'}
+                    className="capitalize"
+                  >
+                    {b.status === 'won'
+                      ? 'Won / Approved'
+                      : b.auction_status === 'live'
+                        ? b.is_leading
+                          ? 'Leading'
+                          : 'Outbid'
+                        : b.status}
                   </Badge>
                   {b.status === 'won' ? (
                     <Button

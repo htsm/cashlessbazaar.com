@@ -1,15 +1,18 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Check, Gavel } from 'lucide-react'
+import { Ban, Check, Gavel, RotateCcw } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
 import { formatDate, formatPrice } from '@/lib/format'
 
 export function SellerBidsPage() {
   const qc = useQueryClient()
+  const [cancelTarget, setCancelTarget] = useState(null)
 
   const query = useQuery({
     queryKey: ['seller-bids'],
@@ -22,6 +25,25 @@ export function SellerBidsPage() {
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['seller-bids'] })
       toast.success(res.data?.message || 'Bid approved!')
+    },
+    onError: (err) => toast.error(err.message),
+  })
+
+  const cancelAuction = useMutation({
+    mutationFn: (auctionId) => apiClient.post(`/auctions/${auctionId}/cancel`),
+    onSuccess: (res) => {
+      setCancelTarget(null)
+      qc.invalidateQueries({ queryKey: ['seller-bids'] })
+      toast.success(res.data?.message || 'Auction cancelled.')
+    },
+    onError: (err) => toast.error(err.message),
+  })
+
+  const relistAuction = useMutation({
+    mutationFn: (auctionId) => apiClient.post(`/auctions/${auctionId}/relist`),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['seller-bids'] })
+      toast.success(res.data?.message || 'Auction relisted for 7 days!')
     },
     onError: (err) => toast.error(err.message),
   })
@@ -57,9 +79,32 @@ export function SellerBidsPage() {
                     Base: {formatPrice(auction.base_amount)} · Increment: ₹{auction.increment_amount} · Ends {formatDate(auction.ends_at)}
                   </p>
                 </div>
-                <Badge variant="outline" className="capitalize">
-                  {auction.status.replace('_', ' ')}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline" className="capitalize">
+                    {auction.status.replace('_', ' ')}
+                  </Badge>
+                  {['unsold', 'cancelled', 'failed', 'winner_defaulted'].includes(auction.status) ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1"
+                      disabled={relistAuction.isPending}
+                      onClick={() => relistAuction.mutate(auction.id)}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Relist
+                    </Button>
+                  ) : null}
+                  {['draft', 'scheduled', 'live'].includes(auction.status) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="gap-1 text-destructive hover:text-destructive"
+                      onClick={() => setCancelTarget(auction)}
+                    >
+                      <Ban className="h-3.5 w-3.5" /> Cancel
+                    </Button>
+                  ) : null}
+                </div>
               </CardHeader>
               <CardContent>
                 {auction.bids.length === 0 ? (
@@ -116,6 +161,16 @@ export function SellerBidsPage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        onOpenChange={(open) => !open && setCancelTarget(null)}
+        title="Cancel Auction"
+        description={`Are you sure you want to cancel the auction for "${cancelTarget?.title || ''}"? Existing bid records will be preserved.`}
+        confirmLabel="Cancel Auction"
+        loading={cancelAuction.isPending}
+        onConfirm={() => cancelTarget && cancelAuction.mutate(cancelTarget.id)}
+      />
     </div>
   )
 }
