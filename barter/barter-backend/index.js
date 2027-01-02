@@ -47,9 +47,20 @@ app.use(
 );
 
 // CORS configuration
+const allowedOrigins = [
+  ...env.clientUrls,
+  ...env.adminClientUrls,
+];
+
 app.use(
   cors({
-    origin: [env.clientUrl, env.adminClientUrl],
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error('Not allowed by CORS'));
+    },
     credentials: true,
   }),
 );
