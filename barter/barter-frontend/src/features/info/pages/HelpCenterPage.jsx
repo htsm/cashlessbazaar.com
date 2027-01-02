@@ -324,7 +324,7 @@ export function HelpCenterPage() {
       {/* 5. Direct Support & Ticket Form */}
       <section id="support-ticket-form" className="py-section scroll-mt-36">
         <div className="max-w-7xl mx-auto px-gutter-md sm:px-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
-          {/* Left: Support Desk Info */}
+          
           <div className="lg:col-span-5 flex flex-col gap-gutter-md">
             <div className="flex flex-col gap-gutter-xs">
               <h2 className="font-headline text-headline-md text-on-surface">Contact Support Desk</h2>
@@ -380,7 +380,7 @@ export function HelpCenterPage() {
             </div>
           </div>
 
-          {/* Right: Support Ticket Form */}
+      
           <div className="lg:col-span-7 bg-surface border border-outline-subtle rounded-lg p-gutter-xl">
             <h3 className="font-title text-title-lg text-on-surface mb-gutter-xs">Submit a Support Request</h3>
             <p className="font-body text-body-md text-on-surface-muted mb-gutter-lg">

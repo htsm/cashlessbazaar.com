@@ -1,7 +1,12 @@
 import { executeQuery } from './mysql-services.js';
 
 export const searchCatalog = async (filters) => {
-  const clauses = [`l.status = 'approved'`, `l.deleted_at IS NULL`];
+  const clauses = [
+    `l.status = 'approved'`,
+    `l.deleted_at IS NULL`,
+    `(l.listing_type <> 'product' OR COALESCE(pd.quantity, 0) > 0)`,
+    `(l.selling_mode <> 'auction' OR EXISTS (SELECT 1 FROM auctions ax WHERE ax.listing_id = l.id AND ax.status IN ('scheduled', 'live') AND ax.ends_at > NOW()))`,
+  ];
   const values = [];
 
   if (filters.type) {
@@ -32,6 +37,7 @@ export const searchCatalog = async (filters) => {
                WHERE li.listing_id = l.id
                ORDER BY li.is_primary DESC, li.order_no ASC, li.id ASC LIMIT 1) AS primary_image
        FROM listings l
+       LEFT JOIN product_details pd ON pd.listing_id = l.id
        JOIN categories c ON c.id = l.category_id
        JOIN users u ON u.id = l.user_id
        WHERE ${clauses.join(' AND ')}
@@ -40,7 +46,9 @@ export const searchCatalog = async (filters) => {
       [...values, filters.limit, offset],
     ),
     executeQuery(
-      `SELECT COUNT(*) AS total FROM listings l WHERE ${clauses.join(' AND ')}`,
+      `SELECT COUNT(*) AS total FROM listings l
+       LEFT JOIN product_details pd ON pd.listing_id = l.id
+       WHERE ${clauses.join(' AND ')}`,
       values,
     ),
   ]);
@@ -59,9 +67,12 @@ export const getPublicListing = async (id) => {
   const rows = await executeQuery(
     `SELECT l.*, c.title AS category_title, u.name AS seller_name
      FROM listings l
+     LEFT JOIN product_details pd ON pd.listing_id = l.id
      JOIN categories c ON c.id = l.category_id
      JOIN users u ON u.id = l.user_id
      WHERE l.id = ? AND l.status = 'approved' AND l.deleted_at IS NULL
+       AND (l.listing_type <> 'product' OR COALESCE(pd.quantity, 0) > 0)
+       AND (l.selling_mode <> 'auction' OR EXISTS (SELECT 1 FROM auctions ax WHERE ax.listing_id = l.id AND ax.status IN ('scheduled', 'live') AND ax.ends_at > NOW()))
      LIMIT 1`,
     [id],
   );

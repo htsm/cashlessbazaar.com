@@ -146,7 +146,9 @@ router.post('/checkout', async (req, res, next) => {
                 l.user_id AS seller_id
          FROM cart_items ci
          JOIN listings l ON l.id = ci.listing_id
-         WHERE ci.cart_id = ? AND l.status = 'approved' AND l.deleted_at IS NULL`,
+         LEFT JOIN product_details pd ON pd.listing_id = l.id
+         WHERE ci.cart_id = ? AND l.status = 'approved' AND l.deleted_at IS NULL
+           AND (l.listing_type <> 'product' OR COALESCE(pd.quantity, 0) >= ci.quantity)`,
         [req.user.id, cartId],
       );
 
@@ -176,6 +178,13 @@ router.post('/checkout', async (req, res, next) => {
 
       const createdOrders = [];
       for (const item of items) {
+        if (Number(item.quantity) < 1) continue;
+        await conn.execute(
+          `UPDATE product_details pd JOIN listings l ON l.id = pd.listing_id
+           SET pd.quantity = pd.quantity - ?
+           WHERE pd.listing_id = ? AND l.listing_type = 'product' AND pd.quantity >= ?`,
+          [item.quantity, item.listing_id, item.quantity],
+        );
         const itemTotal = Number(item.price || 0) * Number(item.quantity || 1);
         const feeAmount = Number(((itemTotal * feeRate) / 100).toFixed(2));
 

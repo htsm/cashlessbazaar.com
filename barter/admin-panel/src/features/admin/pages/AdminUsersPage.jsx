@@ -11,6 +11,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '@/components/common/StateViews'
 import { matchesSearch, uniqueValues } from '@/lib/filter'
 import { formatDate, formatPrice } from '@/lib/format'
+import { resolveImageUrl } from '@/lib/format'
 
 export function AdminUsersPage() {
   const [searchParams] = useSearchParams()
@@ -51,11 +52,22 @@ export function AdminUsersPage() {
   })
 
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteListingTarget, setDeleteListingTarget] = useState(null)
   const deleteUser = useMutation({
     mutationFn: (id) => adminClient.delete(`/admin/users/${id}`),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['admin-users'] })
       toast.success(res.data?.message || 'User deleted.')
+    },
+    onError: (err) => toast.error(err.message),
+  })
+
+  const deleteListing = useMutation({
+    mutationFn: (id) => adminClient.delete(`/admin/listings/${id}`),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['admin-listings-by-type'] })
+      setDeleteListingTarget(null)
+      toast.success(res.data?.message || 'Listing deleted.')
     },
     onError: (err) => toast.error(err.message),
   })
@@ -231,20 +243,27 @@ export function AdminUsersPage() {
             <thead className="border-b bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-4 py-3">ID</th>
-                <th className="px-4 py-3">Title</th>
+                <th className="px-4 py-3">Product</th>
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Seller</th>
                 <th className="px-4 py-3">Mode</th>
                 <th className="px-4 py-3">Price</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Created</th>
+                <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {filteredListings.map((item) => (
                 <tr key={item.id} className="hover:bg-muted/20">
                   <td className="px-4 py-3 text-muted-foreground">#{item.id}</td>
-                  <td className="px-4 py-3 font-medium">{item.title}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <div className="flex items-center gap-3">
+                      {item.primary_image ? (
+                        <img src={resolveImageUrl(item.primary_image)} alt={item.title} className="h-11 w-11 rounded-md object-cover" />
+                      ) : <div className="h-11 w-11 rounded-md bg-muted" />}
+                      <span>{item.title}</span>
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">{item.category_title}</td>
                   <td className="px-4 py-3">{item.seller_name || item.seller_mobile}</td>
                   <td className="px-4 py-3 capitalize">{item.selling_mode.replace('_', ' ')}</td>
@@ -252,7 +271,11 @@ export function AdminUsersPage() {
                   <td className="px-4 py-3">
                     <Badge variant="outline" className="capitalize">{item.status}</Badge>
                   </td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground">{formatDate(item.created_at)}</td>
+                  <td className="px-4 py-3">
+                    <Button size="sm" variant="destructive" onClick={() => setDeleteListingTarget(item)}>
+                      <Trash2 className="mr-1 h-4 w-4" /> Delete
+                    </Button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -272,6 +295,14 @@ export function AdminUsersPage() {
             onSuccess: () => setDeleteTarget(null),
           })
         }}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteListingTarget)}
+        onOpenChange={(open) => !open && setDeleteListingTarget(null)}
+        title="Delete Listing"
+        description={`Are you sure you want to delete listing "${deleteListingTarget?.title || ''}"?`}
+        loading={deleteListing.isPending}
+        onConfirm={() => deleteListingTarget && deleteListing.mutate(deleteListingTarget.id)}
       />
     </div>
   )

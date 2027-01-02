@@ -74,6 +74,8 @@ router.get('/listings', requirePermission('listings.approve'), async (req, res, 
     const params = type ? [type] : [];
     const rows = await executeQuery(
       `SELECT l.id, l.title, l.listing_type, l.selling_mode, l.price, l.status, l.created_at,
+              (SELECT li.image_url FROM listing_images li WHERE li.listing_id = l.id
+               ORDER BY li.is_primary DESC, li.order_no ASC, li.id ASC LIMIT 1) AS primary_image,
               u.name AS seller_name, u.mobile AS seller_mobile, c.title AS category_title
        FROM listings l
        JOIN users u ON u.id = l.user_id
@@ -86,6 +88,18 @@ router.get('/listings', requirePermission('listings.approve'), async (req, res, 
   } catch (error) {
     next(error);
   }
+});
+
+router.delete('/listings/:id', requirePermission('listings.approve'), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const result = await executeQuery(
+      `UPDATE listings SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`, [id],
+    );
+    if (!result.affectedRows) return res.status(404).json({ success: false, message: 'Listing not found.' });
+    await addAuditLog(req.admin.id, 'listing.delete', 'listing', id, {});
+    res.status(200).json({ success: true, message: 'Listing deleted.' });
+  } catch (error) { next(error); }
 });
 
 // Auctions (live / completed)

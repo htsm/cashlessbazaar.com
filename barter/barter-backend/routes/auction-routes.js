@@ -158,6 +158,19 @@ router.post('/:auctionId/bids/:bidId/approve', authenticateUser, async (req, res
       }
       const winningBid = bidRows[0];
 
+      const [stock] = await conn.execute(
+        `SELECT l.listing_id, COALESCE(pd.quantity, 0) AS quantity
+         FROM auctions l LEFT JOIN product_details pd ON pd.listing_id = l.listing_id
+         WHERE l.id = ? FOR UPDATE`, [auctionId],
+      );
+      if (stock[0] && Number(stock[0].quantity) < 1) {
+        const err = new Error('This auction product is out of stock.'); err.statusCode = 409; throw err;
+      }
+      await conn.execute(
+        `UPDATE product_details pd JOIN auctions a ON a.listing_id = pd.listing_id
+         SET pd.quantity = pd.quantity - 1 WHERE a.id = ? AND pd.quantity > 0`, [auctionId],
+      );
+
       await conn.execute(`UPDATE bids SET status = 'unpaid' WHERE auction_id = ? AND id != ?`, [auctionId, bidId]);
       await conn.execute(`UPDATE bids SET status = 'won' WHERE id = ?`, [bidId]);
       await conn.execute(

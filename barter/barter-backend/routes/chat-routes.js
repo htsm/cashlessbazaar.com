@@ -294,7 +294,23 @@ router.post('/exchanges/:exchangeId/complete', async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Exchange not found.' });
     }
     const exchange = rows[0];
-    await executeQuery('UPDATE exchanges SET status = ? WHERE id = ?', ['completed', exchangeId]);
+    const offers = await executeQuery(
+      `SELECT e.listing_id, eo.offered_listing_id
+       FROM exchanges e LEFT JOIN exchange_offers eo ON eo.exchange_id = e.id AND eo.status = 'accepted'
+       WHERE e.id = ? LIMIT 1`, [exchangeId],
+    );
+    if (exchange.status !== 'completed') {
+      await executeQuery('UPDATE exchanges SET status = ? WHERE id = ?', ['completed', exchangeId]);
+      if (offers.length) {
+        for (const listingId of [offers[0].listing_id, offers[0].offered_listing_id]) {
+          if (listingId) await executeQuery(
+            `UPDATE product_details pd JOIN listings l ON l.id = pd.listing_id
+             SET pd.quantity = GREATEST(pd.quantity - 1, 0)
+             WHERE pd.listing_id = ? AND l.listing_type = 'product'`, [listingId],
+          );
+        }
+      }
+    }
     const messageResult = await executeQuery(
       `INSERT INTO messages (conversation_id, sender_id, type, body) VALUES (?, ?, 'text', ?)`,
       [exchange.conversation_id, req.user.id, 'Marked this exchange as completed.'],
